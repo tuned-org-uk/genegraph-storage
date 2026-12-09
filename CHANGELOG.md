@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.73.1 (2026-12-09)
+
+### Changed
+
+- Update Arrow, Parquet, URL, UUID, Prost, FastLanes, `ordered-float`, and
+  `rand` dependency versions.
+
 ## 0.73.0 (2026-10-26)
 
 ### Added
