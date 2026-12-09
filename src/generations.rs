@@ -187,7 +187,8 @@ pub async fn delete_generation(base: &Path, logical: &str, generation: u64) -> S
         metadata_path.to_string_lossy().to_string(),
         Arc::new(StdMutex::new(GenerationState::default())),
     );
-    sweep_gate(SWEEP_GATE_PRE_LOCK);
+    #[cfg(test)]
+    generation_gate(&metadata_path, GateStage::BeforeSweepLock);
     let base = base.to_path_buf();
     let logical = logical.to_string();
     tokio::task::spawn_blocking(move || -> StorageResult<()> {
@@ -203,7 +204,8 @@ pub async fn delete_generation(base: &Path, logical: &str, generation: u64) -> S
         // Past the check and still under the lock: no pin can register for
         // this generation until the removals complete (test hook forces a
         // pin attempt exactly in this window).
-        sweep_gate(SWEEP_GATE_POST_CHECK);
+        #[cfg(test)]
+        generation_gate(&metadata_path, GateStage::AfterPinCheck);
         let rd = std::fs::read_dir(&base)
             .map_err(|e| StorageError::Io(format!("read {base:?}: {e}")))?;
         let mut removed = Vec::new();
@@ -286,6 +288,10 @@ pub fn pin_generation(info: &GenerationInfo) -> StorageResult<GenerationGuard> {
         Arc::new(StdMutex::new(GenerationState::default())),
     );
     {
+        #[cfg(test)]
+        if matches!(state.try_lock(), Err(std::sync::TryLockError::WouldBlock)) {
+            generation_gate(&info.metadata_path, GateStage::PinContended);
+        }
         let mut guard = state
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -400,17 +406,21 @@ async fn scan_generation_paths(base: &Path, logical: &str) -> StorageResult<Vec<
 // of pin attempts against the sweep's critical section.
 // ---------------------------------------------------------------------------
 
-pub(crate) const SWEEP_GATE_PRE_LOCK: usize = 0;
-pub(crate) const SWEEP_GATE_POST_CHECK: usize = 1;
-
-// Non-test builds compile the gate calls away entirely.
-#[cfg(not(test))]
-fn sweep_gate(_stage: usize) {}
+#[cfg(test)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum GateStage {
+    BeforeSweepLock,
+    AfterPinCheck,
+    PinContended,
+}
 
 #[cfg(test)]
-fn sweep_gates() -> &'static StdMutex<[Option<SweepGate>; 2]> {
-    static GATES: OnceLock<StdMutex<[Option<SweepGate>; 2]>> = OnceLock::new();
-    GATES.get_or_init(|| StdMutex::new([None, None]))
+type GenerationGates = StdMutex<HashMap<(PathBuf, GateStage), SweepGate>>;
+
+#[cfg(test)]
+fn generation_gates() -> &'static GenerationGates {
+    static GATES: OnceLock<GenerationGates> = OnceLock::new();
+    GATES.get_or_init(GenerationGates::default)
 }
 
 /// A gate the sweep must pass through: it signals `arrived` (so tests know
@@ -421,33 +431,34 @@ struct SweepGate {
     release: std::sync::mpsc::Receiver<()>,
 }
 
-/// Arms a gate: the next sweep to reach `stage` signals the returned
-/// receiver and parks until the returned sender fires. Fires once.
+/// Park the next matching generation operation until the test releases it.
 #[cfg(test)]
-pub(crate) fn arm_sweep_gate(
-    stage: usize,
+pub(crate) fn arm_generation_gate(
+    metadata_path: &Path,
+    stage: GateStage,
 ) -> (std::sync::mpsc::Receiver<()>, std::sync::mpsc::Sender<()>) {
     let (arrived_tx, arrived_rx) = std::sync::mpsc::channel();
     let (release_tx, release_rx) = std::sync::mpsc::channel();
-    let mut gates = sweep_gates()
+    let mut gates = generation_gates()
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    gates[stage] = Some(SweepGate {
-        arrived: arrived_tx,
-        release: release_rx,
-    });
+    gates.insert(
+        (metadata_path.to_path_buf(), stage),
+        SweepGate {
+            arrived: arrived_tx,
+            release: release_rx,
+        },
+    );
     (arrived_rx, release_tx)
 }
 
-/// Blocks the sweep at `stage` if a gate is armed there (consumes it).
+/// Release the registry lock before waiting on the test.
 #[cfg(test)]
-fn sweep_gate(stage: usize) {
-    let gate = sweep_gates()
+fn generation_gate(metadata_path: &Path, stage: GateStage) {
+    let gate = generation_gates()
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .get_mut(stage)
-        .unwrap()
-        .take();
+        .remove(&(metadata_path.to_path_buf(), stage));
     if let Some(gate) = gate {
         // park: the test now knows exactly where the sweep is
         let _ = gate.arrived.send(());

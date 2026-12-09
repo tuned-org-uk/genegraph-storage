@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.73.2 (2026-12-09)
+
+### Changed
+
+- Update `smartcore` to 0.8.0.
+
 ## 0.73.1 (2026-12-09)
 
 ### Changed
