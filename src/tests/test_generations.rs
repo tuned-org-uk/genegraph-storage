@@ -483,7 +483,7 @@ fn lock_registries_stay_bounded_under_instance_churn() {
 // the exact interleavings a channel test alone cannot reach.
 // ---------------------------------------------------------------------------
 
-use crate::generations::{SWEEP_GATE_POST_CHECK, SWEEP_GATE_PRE_LOCK, arm_sweep_gate};
+use crate::generations::{GateStage, arm_generation_gate};
 
 /// Pin attempt lands *between* the sweep's pin check and its first removal.
 /// The state lock serializes them: the pin blocks until retirement
@@ -500,7 +500,15 @@ async fn pin_during_sweep_removal_window_is_rejected_not_orphaned() {
 
     // park the sweep between its pin check and its first removal — the
     // state lock is held for the whole critical section
-    let (arrived, release) = arm_sweep_gate(SWEEP_GATE_POST_CHECK);
+    let (arrived, release) = arm_generation_gate(&md_path, GateStage::AfterPinCheck);
+    // A sweep of a sibling generation must not consume this gate.
+    tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        delete_generation(&base, logical, 3),
+    )
+    .await
+    .expect("an unrelated sweep must complete independently")
+    .unwrap();
     let sweep_base = base.clone();
     let sweep = tokio::spawn(async move { delete_generation(&sweep_base, logical, 4).await });
     arrived
@@ -508,7 +516,12 @@ async fn pin_during_sweep_removal_window_is_rejected_not_orphaned() {
         .expect("sweep parks at the post-check gate");
 
     // the racing pin: blocks on the state lock, then must fail validation
+    let (contended, resume_pin) = arm_generation_gate(&md_path, GateStage::PinContended);
     let pin = std::thread::spawn(move || pin_generation(&info));
+    contended
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .expect("pin observes the state lock held by the sweep");
+    resume_pin.send(()).unwrap();
 
     release.send(()).unwrap();
     sweep
@@ -537,7 +550,7 @@ async fn pin_registered_before_sweep_lock_wins_the_race() {
     let info = infos.into_iter().next().unwrap();
 
     // park the sweep before it touches the state lock
-    let (arrived, release) = arm_sweep_gate(SWEEP_GATE_PRE_LOCK);
+    let (arrived, release) = arm_generation_gate(&md_path, GateStage::BeforeSweepLock);
     let sweep_base = base.clone();
     let sweep = tokio::spawn(async move { delete_generation(&sweep_base, logical, 5).await });
     arrived
