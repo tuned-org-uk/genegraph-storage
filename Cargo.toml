@@ -19,7 +19,9 @@ exclude = [
     "*.tmp",
     "docs/*",
     "benches/*",
-    "examples/*"
+    "examples/*",
+    "AGENTS.md",
+    "tests/fixtures/zarr/out_rust/**"
 
 ]
 

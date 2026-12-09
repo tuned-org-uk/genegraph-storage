@@ -196,23 +196,42 @@ Traits in `traits` module can also be reused to implement other formats. Other f
 
 ## Optional format features
 
-The default feature set is `parquet` and `zarr`. This keeps their existing
-APIs and storage support enabled. `npy` is opt-in. Features are additive.
-Arrow remains a required dependency for the core record-batch API.
+The default feature set enables `parquet` and `zarr`. `npy` and `arrow-ipc`
+are opt-in. Features are additive. Arrow remains a required dependency for
+the core record-batch API.
+
+Use the defaults for Parquet and Zarr:
 
 ```toml
-genegraph-storage = { version = "0.72", default-features = false, features = ["npy"] }
+genegraph-storage = "0.73.1"
 ```
 
-| Capability | `parquet` | `zarr` | `npy` |
-| --- | --- | --- | --- |
-| Dense matrix native backend | No; explicit import/export only | Yes | No; explicit `.npy` matrix import/export |
-| Dense matrix file import/export | Yes, `.parquet` | Zarr arrays via `ZarrStorage` | Yes, `.npy`, rank 2 Float64 |
-| Scalars and checked indices | Lance only | Zarr backend APIs | Numeric arrays only (`f64` and `u64` codec) |
-| Sparse matrices | Lance only | Typed unsupported; separate CSR codec is not backend parity | Unsupported |
-| Named vector spaces and graphs | Lance only | Typed unsupported | Unsupported |
-| Registry, schema inspection, verification | Lance collections only | Zarr registry for supported arrays; no collection schema parity | No registry or schema sidecar |
-| Append and overwrite | Not provided by file interop | Supported by Zarr APIs | Not supported |
+Add NPY or Arrow IPC while keeping the defaults:
+
+```toml
+genegraph-storage = { version = "0.73.1", features = ["npy", "arrow-ipc"] }
+```
+
+Disable defaults and select only the formats you need:
+
+```toml
+genegraph-storage = { version = "0.73.1", default-features = false, features = ["npy"] }
+```
+
+Feature names are `parquet`, `zarr`, `npy`, and `arrow-ipc`. The first two
+are enabled by default. To select features explicitly, set
+`default-features = false` and list `parquet`, `zarr`, or `npy` in
+`features`. Add `arrow-ipc` to enable Arrow IPC file and stream I/O.
+
+| Capability | `parquet` | `zarr` | `npy` | `arrow-ipc` |
+| --- | --- | --- | --- | --- |
+| Dense matrix native backend | No; explicit import/export only | Yes | No; explicit `.npy` matrix import/export | No; explicit `.arrow` or `.arrows` interop |
+| Dense matrix file import/export | Yes, `.parquet` | Zarr arrays via `ZarrStorage` | Yes, `.npy`, rank 2 Float64 | Yes, `.arrow` and `.arrows` |
+| Scalars and checked indices | Lance only | Zarr backend APIs | Numeric arrays only (`f64` and `u64` codec) | Dense matrix IPC only |
+| Sparse matrices | Lance only | Typed unsupported; separate CSR codec is not backend parity | Unsupported | Unsupported |
+| Named vector spaces and graphs | Lance only | Typed unsupported | Unsupported | Graph IPC on the Lance backend only |
+| Registry, schema inspection, verification | Lance collections only | Zarr registry for supported arrays; no collection schema parity | No registry or schema sidecar | No registry or schema sidecar |
+| Append and overwrite | Not provided by file interop | Supported by Zarr APIs | Not supported | Stream writer only; no collection append or overwrite |
 
 Enable Parquet I/O with `features = ["parquet"]`. Disabled Parquet or NPY
 file requests return `StorageError::UnsupportedFormat` before creating the
