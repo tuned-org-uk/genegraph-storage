@@ -203,19 +203,19 @@ the core record-batch API.
 Use the defaults for Parquet and Zarr:
 
 ```toml
-genegraph-storage = "0.73.1"
+genegraph-storage = "0.73.2"
 ```
 
 Add NPY or Arrow IPC while keeping the defaults:
 
 ```toml
-genegraph-storage = { version = "0.73.1", features = ["npy", "arrow-ipc"] }
+genegraph-storage = { version = "0.73.2", features = ["npy", "arrow-ipc"] }
 ```
 
 Disable defaults and select only the formats you need:
 
 ```toml
-genegraph-storage = { version = "0.73.1", default-features = false, features = ["npy"] }
+genegraph-storage = { version = "0.73.2", default-features = false, features = ["npy"] }
 ```
 
 Feature names are `parquet`, `zarr`, `npy`, and `arrow-ipc`. The first two
