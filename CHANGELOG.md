@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.73.3 (2026-12-16)
+
+### Changed
+
+- Update `smartcore` to 0.9. Use `smartcore` 0.9 if you pass `DenseMatrix`
+  values to or from the storage API.
+
 ## 0.73.2 (2026-12-09)
 
 ### Changed
